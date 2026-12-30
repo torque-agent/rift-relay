@@ -199,6 +199,91 @@ function drawPauseOverlay(c) {
   drawAction(c,470,416,340,'RESUME  /  TAP');
 }
 
+// Screenshot composition only. The live HUD and playfield keep their original layout.
+function captureTitle(c,round) {
+  for (const [x,top,low] of [[96,'NEON','ARCADE'],[1184,'60 SEC','SPRINT']]) {
+    line(c,x-42,69,x+42,69,'#507490',2);
+    label(c,top,x,103,INK.mint,'center',24);
+    label(c,low,x,132,INK.mint,'center',24);
+    line(c,x-42,149,x+42,149,'#507490',2);
+  }
+  wordmark(c,'RIFT',360,159,155,383,'#ffffff','#bba1ff');
+  wordmark(c,'RELAY',838,159,155,512,'#ffffff','#64e8dc');
+  drawOrbitArena(c,{capture:true,x:640,y:454,rx:439,ry:177,objectScale:1.24,shipScale:1.68},round);
+  drawGold(c,167,222,21);
+  text(c,'GRAB GOLD',211,234,34,INK.gold,{weight:900});
+  text(c,'SWAP ORBITS',640,234,34,INK.mint,{weight:900,align:'center'});
+  drawSpikes(c,851,222,21);
+  text(c,'DODGE SPIKES',895,234,34,'#ff8499',{weight:900});
+  cutPanel(c,362,686,556,72,15,'#10303a',INK.mint,2.8);
+  cutPanel(c,371,695,244,54,10,INK.mint);
+  label(c,'SPACE / TAP',493,733,'#092239','center',30);
+  text(c,'TO START',766,734,34,INK.white,{align:'center',weight:900});
+}
+
+function capturePlay(c,round,view) {
+  const bold = view==='v2';
+  const arena = {capture:true,bold,x:640,y:bold?431:421,rx:bold?506:465,ry:bold?291:246,
+    rotation:view==='alt'?-0.24:-0.48,objectScale:bold?1.88:1.56,shipScale:bold?2.36:1.97};
+  drawOrbitArena(c,arena,round);
+  const time = '00:'+String(Math.ceil(round.remaining)).padStart(2,'0');
+  const number=(s,x,y,align,color=INK.white,size=56)=>text(c,s,x,y,size,color,{weight:900,face:MONO,align});
+  if(bold){
+    number(NUMBER.format(round.score),54,90,'left');
+    number(time,640,90,'center',INK.white,48);
+    number('×'+round.multiplier,1226,90,'right',INK.gold);
+    return;
+  }
+  label(c,'SCORE',56,54,INK.muted,'left',21);
+  number(NUMBER.format(round.score),53,109,'left');
+  label(c,'TIME LEFT',448,54,INK.muted,'center',21);
+  number(time,448,109,'center',round.remaining<=10?'#ff8499':INK.white);
+  label(c,'PHASE 0'+round.phase+' / 04',793,54,INK.muted,'center',21);
+  text(c,['WARMUP','ACCEL','OVERRIDE','REDLINE'][round.phase-1],793,107,47,round.phase===4?'#ff708f':INK.violet,{align:'center',weight:900});
+  label(c,round.streak+' IN A ROW',1226,54,INK.gold,'right',21);
+  number('×'+round.multiplier,1226,110,'right',INK.gold,61);
+  for(let i=0;i<4;i++) {
+    const x=54+i*296,part=Math.max(0,Math.min(1,round.elapsed/15-i));
+    line(c,x,130,x+284,130,'#414264',4);
+    if(part)line(c,x,130,x+284*part,130,i===3?'#ff708f':INK.violet,4);
+  }
+  line(c,54,717,1226,717,'#6a6688',1.5);
+  drawCourier(c,82,750,0,0.83);
+  label(c,'YOU',127,760,INK.mint,'left',27);
+  drawGold(c,254,750,21);
+  label(c,'GRAB GOLD',295,760,INK.gold,'left',27);
+  drawSpikes(c,524,750,20);
+  label(c,'DODGE SPIKES',568,760,'#ff8499','left',27);
+  label(c,'SPACE / TAP TO SWAP',1226,760,INK.white,'right',27);
+}
+
+function captureResult(c,round,record) {
+  const seen=round.hits+round.clears;
+  const rate=seen?Math.round(100*round.clears/seen):0;
+  drawOrbitArena(c,{capture:true,x:936,y:400,rx:261,ry:172,objectScale:0.84,shipScale:0.62,finish:true,rotation:-1.72},round);
+  label(c,'RIFT RELAY',55,67,INK.mint,'left',29);
+  label(c,'60 SEC  /  FLIGHT REPORT',1225,67,INK.violet,'right',24);
+  line(c,55,90,1225,90,'#58577f',2);
+  wordmark(c,'TIME UP',332,213,115,555,'#ffffff','#ac8cf3');
+  cutPanel(c,51,250,562,360,22,'#100f23f5','#806ab0',2);
+  label(c,'FINAL SCORE',80,306,INK.white,'left',28);
+  if(record){
+    cutPanel(c,384,270,204,51,10,INK.gold);
+    text(c,'NEW BEST',486,306,28,'#39200c',{align:'center',weight:900});
+  }
+  text(c,NUMBER.format(round.score),332,454,146,INK.gold,{align:'center',face:MONO,weight:900,fit:514});
+  line(c,80,483,584,483,'#63577f',2);
+  for(const [x,title,value,color] of [[154,'GOLD',round.clears,INK.gold],[324,'HITS',round.hits,'#ff8499'],[500,'BEST CHAIN',round.bestStreak,INK.mint]]){
+    label(c,title,x,525,INK.muted,'center',23);
+    text(c,String(value),x,582,53,color,{align:'center',face:MONO,weight:900});
+  }
+  text(c,rate+'% GOLD CAPTURE',936,675,43,INK.white,{align:'center',weight:900});
+  line(c,677,709,1195,709,'#645789',10);
+  line(c,677,709,677+518*rate/100,709,INK.mint,10);
+  drawAction(c,52,655,399,'PLAY AGAIN',72);
+  label(c,'OR TAP',483,700,INK.muted,'left',24);
+}
+
 export function createArcadeRenderer(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
   // Cache at the design resolution. Moving geometry and HUD still render at display density.
@@ -208,7 +293,7 @@ export function createArcadeRenderer(canvas) {
   drawSpaceBackdrop(backdrop.getContext('2d'));
 
   return {
-    draw({ screen, round, best, record }) {
+    draw({ screen, round, best, record, capture }) {
       const ratio = Math.min(2,window.devicePixelRatio || 1);
       const width = Math.max(1,Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1,Math.round(canvas.clientHeight * ratio));
@@ -220,7 +305,11 @@ export function createArcadeRenderer(canvas) {
       c.setTransform(scale,0,0,scale,(width-WIDTH*scale)/2,(height-HEIGHT*scale)/2);
       c.drawImage(backdrop,0,0);
       drawBorder(c);
-      if(screen === 'title') drawTitleScreen(c,round);
+      if(capture) {
+        if(screen === 'title') captureTitle(c,round);
+        else if(screen === 'over') captureResult(c,round,record);
+        else capturePlay(c,round,capture);
+      } else if(screen === 'title') drawTitleScreen(c,round);
       else if(screen === 'over') drawGameOver(c,round,best,record);
       else {
         drawPlayScreen(c,round);

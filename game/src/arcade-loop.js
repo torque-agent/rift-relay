@@ -23,7 +23,7 @@ function writeBest(score) {
 }
 
 function showScreenshot(mode) {
-  const scene = stageScreenshot(mode, Number.isInteger(rawSeed) ? seed : 1);
+  const scene = stageScreenshot(mode, Number.isInteger(rawSeed) ? seed : 1, params.get('view') || 'v1');
   const paint = () => renderer.draw(scene);
   window.addEventListener('resize', paint);
   requestAnimationFrame(() => {

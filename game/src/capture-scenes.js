@@ -16,31 +16,14 @@ export function findCoverMoment(seed) {
   return round;
 }
 
-export function stageScreenshot(mode, seed) {
-  if (mode === 'start') return { screen: 'title', round: findCoverMoment(seed), best: 0 };
-  let round = createRound(seed);
-  const misses = mode === 'play' ? [4, 13] : [4, 13, 28, 46];
-  let fallbackTick = 0;
-  let framed = false;
-  while (!round.done) {
-    pilotReplay(round, misses);
-    if (mode === 'play' && round.elapsed >= 35 && round.elapsed < 48 && round.streak >= 5 && round.reward?.gold) {
-      const rewardAge = round.elapsed - round.reward.born;
-      const heading = round.angle % (2 * Math.PI);
-      const upcoming = round.gates.find((gate) => !gate.passed);
-      if (rewardAge > 0.115 && rewardAge < 0.33) {
-        if (!fallbackTick) fallbackTick = round.ticks;
-        if (heading > 0.25 && heading < 2.9 && upcoming?.goldLane !== round.reward.lane) {
-          framed = true;
-          break;
-        }
-      }
-    }
-    if (mode === 'play' && round.elapsed >= 48) break;
-  }
-  if (mode === 'play' && !framed && fallbackTick) {
-    round = createRound(seed);
-    while (round.ticks < fallbackTick) pilotReplay(round, misses);
-  }
-  return { screen: mode === 'play' ? 'play' : 'over', round, best: mode === 'end' ? round.score : 0, record: mode === 'end' };
+// All three in-round views use the same pilot and mistakes as the final scorecard.
+export function stageScreenshot(mode, seed, view = 'v1') {
+  const round = createRound(seed);
+  const title = mode === 'start';
+  const end = mode === 'end';
+  const stop = title ? 529 : view === 'alt' ? 3039 : 2934;
+  const misses = title ? [] : [4, 13, 28, 46];
+  while (!round.done && (end || round.ticks < stop)) pilotReplay(round, misses);
+  return { screen: title ? 'title' : end ? 'over' : 'play', round,
+    best: end ? round.score : 0, record: end, capture: view };
 }
