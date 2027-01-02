@@ -1,9 +1,11 @@
 // One-key start, orbit switching and replay. The tab pauses if it loses visibility.
-import { advanceRound, createRound, STEPS_PER_SECOND, swapOrbits } from './orbit-physics.js';
-import { findCoverMoment, pilotReplay, stageScreenshot } from './capture-scenes.js';
+import { advanceRound, createRound, stageGateApproaching, swapOrbits } from './orbit-physics.js';
+import { STAGES, STEPS_PER_SECOND } from './stage-course.js';
+import { findCoverMoment, pilotReplay, SCREENSHOT_MODES, stageScreenshot } from './capture-scenes.js';
 import { createArcadeRenderer } from './arcade-screens.js';
 
-const BEST_KEY = 'rift-relay.best.v1';
+// Keep scores from the old rules intact on their own leaderboard.
+const BEST_KEY = 'rift-relay.best.v2';
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
 const renderer = createArcadeRenderer(canvas);
@@ -23,7 +25,7 @@ function writeBest(score) {
 }
 
 function showScreenshot(mode) {
-  const scene = stageScreenshot(mode, Number.isInteger(rawSeed) ? seed : 1, params.get('view') || 'v1');
+  const scene = stageScreenshot(mode, Number.isInteger(rawSeed) ? seed : 1);
   const paint = () => renderer.draw(scene);
   window.addEventListener('resize', paint);
   requestAnimationFrame(() => {
@@ -37,7 +39,7 @@ function startArcade() {
   let turn = 0;
   let scene = { screen: 'title', round: findCoverMoment(seed), best };
   let last = 0;
-  let bank = 0;
+  let pendingSeconds = 0;
   let pressed = false;
   let pausePressed = false;
   status.textContent = 'Rift Relay. Press Space or tap to start. Swap orbits to grab gold and dodge spikes.';
@@ -46,8 +48,22 @@ function startArcade() {
     const roundSeed = Number.isInteger(rawSeed) ? seed : (seed + Math.imul(turn, 0x6d2b79f5));
     turn++;
     scene = { screen: 'play', round: createRound(roundSeed), best };
-    bank = 0;
-    status.textContent = 'Round started. Press Space or tap to swap orbits.';
+    pendingSeconds = 0;
+    status.textContent = 'Press Space or tap to swap. Dodge late for a near miss. At stage gates, bank inside or risk a Rush outside.';
+  }
+
+  function advanceLiveRound(round) {
+    const stage = round.stageIndex;
+    const approaching = stageGateApproaching(round);
+    const event = advanceRound(round);
+    if (!approaching && stageGateApproaching(round)) {
+      status.textContent = 'Stage gate ahead. Inner to bank. Outer for Rush.';
+    }
+    if (round.stageIndex !== stage) {
+      status.textContent = 'Stage ' + (round.stageIndex + 1) + '. ' + STAGES[round.stageIndex].name;
+    }
+    if (event === 'bank') status.textContent = 'Bonus banked.';
+    if (event === 'rush') status.textContent = 'Rush. Get three gold with at least one near miss.';
   }
 
   function finishRound() {
@@ -60,7 +76,7 @@ function startArcade() {
   function togglePause() {
     if (scene.screen !== 'play' && scene.screen !== 'paused') return;
     scene.screen = scene.screen === 'play' ? 'paused' : 'play';
-    bank = 0;
+    pendingSeconds = 0;
     status.textContent = scene.screen === 'paused' ? 'Paused. Press Space or tap to resume.' : 'Resumed.';
   }
 
@@ -80,14 +96,14 @@ function startArcade() {
     if (document.hidden && scene.screen === 'play') togglePause();
     pressed = false;
     pausePressed = false;
-    bank = 0;
+    pendingSeconds = 0;
     last = 0;
   });
 
   function frame(now) {
     if (last) {
       const delta = Math.max(0, (now - last) / 1000);
-      bank += scene.screen === 'play' ? delta : Math.min(0.15, delta);
+      pendingSeconds += scene.screen === 'play' ? delta : Math.min(0.15, delta);
     }
     last = now;
     if (pausePressed) togglePause();
@@ -98,15 +114,15 @@ function startArcade() {
     }
     pausePressed = false;
     pressed = false;
-    if (scene.screen === 'paused' || scene.screen === 'over') bank = 0;
-    while (bank >= 1 / STEPS_PER_SECOND) {
-      bank -= 1 / STEPS_PER_SECOND;
+    if (scene.screen === 'paused' || scene.screen === 'over') pendingSeconds = 0;
+    while (pendingSeconds >= 1 / STEPS_PER_SECOND) {
+      pendingSeconds -= 1 / STEPS_PER_SECOND;
       if (scene.screen === 'title') {
         pilotReplay(scene.round);
         if (scene.round.done) scene.round = findCoverMoment(seed);
       } else if (scene.screen === 'play') {
-        advanceRound(scene.round);
-        if (scene.round.done) { finishRound(); bank = 0; }
+        advanceLiveRound(scene.round);
+        if (scene.round.done) { finishRound(); pendingSeconds = 0; }
       }
     }
     renderer.draw(scene);
@@ -115,5 +131,5 @@ function startArcade() {
   requestAnimationFrame(frame);
 }
 
-if (['start', 'play', 'end'].includes(shot)) showScreenshot(shot);
+if (SCREENSHOT_MODES.includes(shot)) showScreenshot(shot);
 else startArcade();

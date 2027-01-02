@@ -1,16 +1,25 @@
 // The same rails, courier and gate symbols are used on the cover, in play and in results.
-import { seededRandom } from './orbit-physics.js';
+import { INNER_ORBIT, OUTER_ORBIT, seededRandom, STAGES, STAGE_TICKS, STEPS_PER_SECOND } from './stage-course.js';
+import { FIRST_SAFE_TICK, SWITCH_TICKS, visibleGates } from './orbit-physics.js';
 
 export const WIDTH = 1280;
 export const HEIGHT = 800;
 export const INK = {
-  dark: '#090b19', white: '#f3f3ff', muted: '#9da9cb', dim: '#646e98',
-  mint: '#63ffe0', violet: '#aa87ff', gold: '#ffdb71', red: '#ff5872',
+  dark: '#090b19', white: '#f3f3ff', muted: '#c1cbed', dim: '#646e98',
+  mint: '#74ffe5', violet: '#ceafff', gold: '#ffdc70', red: '#ff829a', rush: '#ffac65',
 };
 const TAU = Math.PI * 2;
 const INNER = 0.67;
 const stars = seededRandom(10403);
 const dust = Array.from({ length: 360 }, () => [stars() * WIDTH, stars() * HEIGHT, stars(), stars()]);
+
+// Canvas shadowBlur is measured in backing pixels, independent of setTransform.
+export function glow(c, color, radius) {
+  const { width, height } = c.canvas ?? {};
+  const scale = width && height ? Math.min(width/WIDTH,height/HEIGHT) : 1;
+  c.shadowColor = color;
+  c.shadowBlur = radius*scale;
+}
 
 export function path(c, points) {
   c.beginPath();
@@ -71,8 +80,8 @@ export function drawSpaceBackdrop(c) {
 }
 
 export function orbitPoint(arena, angle, lane) {
-  angle += arena.rotation || 0;
-  const scale = INNER + (1 - INNER) * lane;
+  const inner = arena.inner ?? INNER;
+  const scale = inner + (1 - inner) * lane;
   return [arena.x + arena.rx * scale * Math.cos(angle), arena.y + arena.ry * scale * Math.sin(angle)];
 }
 
@@ -85,110 +94,108 @@ function railArc(c, arena, scale, start, end, color, width, drop = 0) {
 }
 
 function drawRailDeck(c, arena, elapsed) {
-  const { x,y,rx,ry } = arena;
+  const { x,y,rx,ry,inner = INNER } = arena;
+  const unit = Math.min(1,rx / 435);
   c.save();
-  c.translate(x, y+18);
+  c.translate(x, y+14*unit);
   c.scale(rx,ry);
   const under = c.createRadialGradient(0,0,0.2,0,0,1.21);
-  under.addColorStop(0, '#0a081c');
-  under.addColorStop(0.65, '#3b1c654f');
-  under.addColorStop(0.82, '#5648aa3b');
+  under.addColorStop(0, '#100a28');
+  under.addColorStop(0.6, '#3b1f6999');
+  under.addColorStop(0.82, '#37367654');
   under.addColorStop(1, '#5648aa00');
   c.fillStyle = under;
   c.fillRect(-1.21,-1.21,2.42,2.42);
   c.restore();
 
-  for (const level of [1.17, 1.116, 0.886, 0.785, 0.559]) {
-    railArc(c,arena,level,0,TAU,level === 1.116 ? '#8786f45a' : '#7479b834',1.2);
-  }
-  railArc(c,arena,1.018,0,Math.PI,'#302a62',17,20);
-  railArc(c,arena,1.02,0,Math.PI,'#9368ff70',1.4,27);
-  railArc(c,arena,1.014,0,Math.PI,'#3e4f84',2,12);
-  railArc(c,arena,0.678,0,Math.PI,'#271945',12,12);
-  railArc(c,arena,0.676,0,Math.PI,'#ac76ff69',1.1,18);
+  // Recessed front lip and radial ticks behind the two light tubes.
+  railArc(c,arena,1.014,0,Math.PI,'#2b2758',21*unit,16*unit);
+  railArc(c,arena,1.014,0,Math.PI,'#8887ff85',2*unit,27*unit);
+  railArc(c,arena,inner+0.006,0,Math.PI,'#ac76ff69',2*unit,19*unit);
+  railArc(c,arena,1.115,0,TAU,'#abb3ff39',1.3*unit);
   for (let i = 0; i < 72; i++) {
     const a = i * TAU/72;
     const major = i % 6 === 0;
-    const [tx,ty] = orbitPoint(arena,a,1.345);
-    const [ex,ey] = orbitPoint(arena,a,major ? 1.205 : 1.282);
-    line(c,tx,ty,ex,ey,major ? '#9b9de4a2' : '#9b9de446',major ? 1.6 : 1);
+    const start = orbitPoint(arena,a,major ? 1.36 : 1.31);
+    const end = orbitPoint(arena,a,1.235);
+    line(c,...start,...end,major ? '#b8cdfbaf' : '#a0a8e05e',(major ? 2.5 : 1.5)*unit);
     if (a < Math.PI && i % 2 === 0) {
       const [bx,by] = orbitPoint(arena,a,1.035);
-      line(c,bx,by+6,bx,by+22,'#6b64b771');
+      line(c,bx,by+6*unit,bx,by+22*unit,'#6b64b771',2*unit);
     }
   }
-  for (const [scale,color,low] of [[1,INK.mint,'#237e88'],[INNER,INK.violet,'#59408c']]) {
-    if (arena.capture) {
-      const outer = scale === 1;
-      const tint = outer ? '#41ffe0' : arena.bold ? '#de9dff' : '#c282ff';
-      c.save();
-      c.shadowColor = outer ? '#11eace' : '#9e38ff';
-      c.shadowBlur = arena.bold ? 30 : 22;
-      railArc(c,arena,scale,0,TAU,outer ? '#114453' : '#461b73',23);
-      railArc(c,arena,scale,0,TAU,outer ? '#1cafa6' : '#9743ff',arena.bold ? 16 : 12);
-      c.shadowBlur = 0;
-      railArc(c,arena,scale,0,TAU,tint,arena.bold ? 9 : 6);
-      railArc(c,arena,scale,0,TAU,outer ? '#bbfff8' : '#fbe4ff',arena.bold ? 4 : 2.6);
-      for (let i=0;i<12;i++) {
-        const a = i*TAU/12 + elapsed*0.09;
-        railArc(c,arena,scale+0.045,a,a+0.168,tint,2.6);
-      }
-      c.restore();
-      continue;
+
+  for (const [radius,light,casing,tube,core] of [
+    [1,'#14ffe2','#0a7079','#2dfbda','#bafff5'],
+    [inner,'#ad41ff','#56219b','#bb6aff','#ffe2ff'],
+  ]) {
+    c.save();
+    // Keep a continuous, bright center even between the moving glints.
+    glow(c,light,34*unit);
+    railArc(c,arena,radius,0,TAU,casing,31*unit);
+    glow(c,light,13*unit);
+    railArc(c,arena,radius,0,TAU,tube,12*unit);
+    c.shadowBlur=0;
+    railArc(c,arena,radius,0,TAU,core,5.8*unit);
+    c.lineCap='round';
+    for (let i=0; i<8; i++) {
+      const a = i*TAU/8 + elapsed*0.28;
+      railArc(c,arena,radius,a,a+0.18,'#ffffffbd',3*unit);
+      railArc(c,arena,radius+0.055,a,a+0.071,tube,2*unit);
     }
-    railArc(c,arena,scale,0,TAU,scale === 1 ? '#174453' : '#311c61',23);
-    railArc(c,arena,scale,0,TAU,scale === 1 ? '#42dcd440' : '#9e70fa61',12);
-    railArc(c,arena,scale,0,TAU,low,5);
-    for (let i=0; i<12; i++) {
-      const a = i * TAU/12 + 0.018;
-      const hot = (i + Math.floor(elapsed*1.5)) % 4 !== 0;
-      railArc(c,arena,scale,a,a+0.482,hot ? color : low,hot ? 2.65 : 2.0);
-      if (i % 2 === 0) railArc(c,arena,scale+0.032,a+0.012,a+0.15,color,1.4);
-    }
+    c.restore();
   }
 }
 
-function drawRift(c, arena, time, alpha) {
+function drawRift(c, arena, time) {
   const { x,y,rx,ry } = arena;
+  const pulse = Math.sin(time*3);
   c.save();
-  c.translate(x,y-5);
-  c.scale(rx/410,ry/166);
-  c.globalAlpha = alpha;
-  const halo = c.createRadialGradient(0,0,13,0,0,247);
-  halo.addColorStop(0,'#190d38');
-  halo.addColorStop(0.38,'#653aad77');
-  halo.addColorStop(1,'#5e32a600');
+  c.translate(x,y);
+  c.scale(rx/500,ry/220);
+  const halo = c.createRadialGradient(0,0,12,0,0,232);
+  halo.addColorStop(0,'#edd0ff');
+  halo.addColorStop(0.19,'#aa61ff');
+  halo.addColorStop(0.43,'#7132e5a6');
+  halo.addColorStop(1,'#5529cf00');
   c.fillStyle = halo;
-  c.fillRect(-247,-120,494,240);
-  c.rotate(arena.capture ? -0.24 : -0.15);
-  for (let i = 0; i < 26; i++) {
-    const s = 0.54 + 0.46*Math.sin(i*1.21);
-    const end = 132 + i*3.95;
-    const height = 24 + i*1.62;
-    const offset = Math.sin(i)*11 + Math.sin(time*1.1+i)*4;
+  c.fillRect(-232,-232,464,464);
+  c.rotate(-0.18);
+  // Swept filaments around a solid, hot core. The tips stay inside the inner rail.
+  for (let i = 0; i < 18; i++) {
+    const end = 154 + i*4.65;
+    const height = 28 + i*2.15;
+    const offset = Math.sin(i)*8 + Math.sin(time*1.1+i)*5;
     c.beginPath();
     c.moveTo(-end,offset);
-    c.bezierCurveTo(-end*0.48,-height*1.93+offset,end*0.58,height+offset,end,offset);
-    c.bezierCurveTo(end*0.5,height*1.13+offset,-end*0.61,-height*1.3+offset,-end,offset);
-    c.strokeStyle = i%4 === 0 ? '#8aa0ff72' : '#a374ff51';
-    c.lineWidth = 0.75 + s*0.75;
+    c.bezierCurveTo(-end*0.5,-height*1.5+offset,end*0.56,height+offset,end,offset);
+    c.bezierCurveTo(end*0.45,height*1.25+offset,-end*0.61,-height*1.12+offset,-end,offset);
+    c.strokeStyle = i%4 === 0 ? '#bcaaff91' : '#9d75ff6e';
+    c.lineWidth = 1.25;
     c.stroke();
   }
-  const core = [[-160,-6],[-92,-13],[-49,-23],[-16,-13],[13,-69],[27,-21],[70,-14],[104,-4],[161,4],
-    [71,12],[53,20],[20,17],[-13,63],[-25,19],[-64,15],[-100,5]];
-  c.shadowBlur = 38; c.shadowColor = '#9b64ff';
-  if (arena.capture) polygon(c,core,'#782acc','#d19aff',4);
-  else polygon(c,core,'#41227f','#ad84ff',2.2);
-  c.shadowBlur = 13; c.shadowColor = '#f3b2ff';
-  path(c,[[-140,-6],[-90,-4],[-47,-9],[-20,-2],[12,-52],[22,-6],[65,2],[133,4],[62,8],[14,2],[-11,48],[-20,7],[-54,4],[-94,0],[-140,-6]]);
-  if (arena.capture) { c.fillStyle='#fff4ff'; c.fill(); }
-  c.strokeStyle='#f1ddff'; c.lineWidth=arena.capture ? 4 : 2.8; c.stroke();
+  c.save();
+  c.scale(1+pulse*0.025,1+pulse*0.04);
+  c.lineJoin='round';
+  glow(c,'#e177ff',30);
+  polygon(c,[[-219,0],[-72,-17],[-91,-41],[-32,-28],[0,-100],[24,-32],[94,-49],
+    [72,-18],[219,0],[72,17],[91,41],[32,28],[0,100],[-24,32],[-94,49],[-72,18]],
+    '#c180ff','#deb3ff',1.8);
+  glow(c,'#fff2ff',18);
+  polygon(c,[[-202,0],[-69,-11],[-24,-24],[0,-95],[20,-26],[64,-11],
+    [202,0],[69,11],[24,24],[0,95],[-20,26],[-64,11]],'#fff8ff');
   c.shadowBlur=0;
-  for (let i=0;i<17;i++) {
-    const px = (i*79%355)-177;
-    const py = (i*37%131)-65 + Math.cos(i+time)*5;
-    c.fillStyle=i%5===0 ? '#ffdbff' : '#c29aff8c';
-    c.fillRect(px,py,i%5===0 ? 4 : 2,i%5===0 ? 3 : 2);
+  polygon(c,[[-205,0],[-21,-8],[0,-81],[10,-9],[205,0],[21,8],[0,81],[-10,9]],'#ffffff');
+  c.restore();
+  for (let i=0;i<30;i++) {
+    const px = (i*79%401)-200;
+    const py = (i*57%141)-70 + Math.cos(i+time)*6;
+    if(i%5===0) {
+      line(c,px-6,py,px+6,py,'#ffe4ff',1.6);
+      line(c,px,py-6,px,py+6,'#ffe4ff',1.6);
+    }
+    c.fillStyle=i%5===0 ? '#ffffff' : '#dfbaffbd';
+    c.fillRect(px-1,py-1,2.8,2.8);
   }
   c.restore();
 }
@@ -196,65 +203,180 @@ function drawRift(c, arena, time, alpha) {
 export function drawGold(c, x, y, size, alpha = 1) {
   c.save();
   c.translate(x,y); c.scale(size/22,size/22); c.globalAlpha *= alpha;
-  c.shadowColor='#ffb728'; c.shadowBlur=24;
-  polygon(c,[[0,-23],[23,0],[0,23],[-23,0]],'#f4b32b','#fff0ab',2);
+  c.lineJoin='round';
+  glow(c,'#ffac1c',25);
+  const gem = [[0,-23],[23,0],[0,23],[-23,0]];
+  polygon(c,gem,null,'#4b2b10',5.8);
   c.shadowBlur=0;
+  polygon(c,gem,'#ffac1c','#fff6b7',2.5);
   polygon(c,[[0,-20],[0,0],[-20,0]],'#fff1ae');
   polygon(c,[[0,0],[20,0],[0,20]],'#ffcf52');
   polygon(c,[[-20,0],[0,0],[0,20]],'#c47d14');
-  polygon(c,[[0,-8],[8,0],[0,8],[-8,0]],'#fffce7');
+  polygon(c,[[0,-9],[9,0],[0,9],[-9,0]],'#fffef1');
   c.restore();
 }
 
 export function drawSpikes(c, x, y, size, angle = 0, alpha = 1) {
   c.save();
   c.translate(x,y); c.rotate(angle); c.scale(size/24,size/24); c.globalAlpha *= alpha;
-  c.shadowColor='#ff3456'; c.shadowBlur=19;
-  polygon(c,[[-28,15],[-28,1],[-20,-20],[-10,-1],[0,-25],[10,-1],[20,-20],[28,1],[28,15],[20,20],[-20,20]],'#aa1844','#ff7490',2.6);
+  const points = [[-28,15],[-28,1],[-20,-20],[-10,-1],[0,-25],[10,-1],[20,-20],[28,1],[28,15],[20,20],[-20,20]];
+  c.lineJoin='round';
+  glow(c,'#ff234c',20);
+  polygon(c,points,null,'#290e29',8);
   c.shadowBlur=0;
-  polygon(c,[[-25,11],[-20,-16],[-12,1],[-4,10]],'#f64d67');
-  polygon(c,[[-8,10],[0,-21],[8,10]],'#ff9aab');
-  polygon(c,[[4,10],[13,1],[20,-16],[25,11]],'#f64d67');
+  polygon(c,points,'#b00d3c','#ffacb9',3.2);
+  polygon(c,[[-25,11],[-20,-16],[-12,1],[-4,10]],'#ff435d');
+  polygon(c,[[-8,10],[0,-21],[8,10]],'#ff91a3');
+  polygon(c,[[4,10],[13,1],[20,-16],[25,11]],'#ff435d');
   line(c,-21,12,21,12,'#ff8a9e',2);
   c.restore();
 }
 
-function drawOneGate(c, arena, gate, active, elapsed) {
+// Protective violet shield on the inner orbit, twin amber chevrons outside.
+export function drawRouteEmblem(c, x, y, route, size, selected = false) {
+  const bank = route === 'bank';
+  const color = bank ? INK.violet : INK.rush;
+  c.save();
+  c.translate(x,y);
+  c.scale(size,size);
+  glow(c,color,selected ? 26 : 12);
+  const frame = [[-30,-16],[0,-32],[30,-16],[30,16],[0,32],[-30,16]];
+  polygon(c,frame,null,INK.dark,8);
+  c.shadowBlur = 0;
+  polygon(c,frame,bank ? '#30205e' : '#4f231d',color,3);
+  if (selected) {
+    c.save();
+    c.scale(1.16,1.16);
+    polygon(c,frame,null,'#fff8ed',3.8);
+    c.restore();
+  }
+  if (bank) {
+    polygon(c,[[0,-20],[17,-14],[14,6],[0,20],[-14,6],[-17,-14]],color,'#e9dfff',1.6);
+    polygon(c,[[0,-15],[12,-10],[10,4],[0,14]],'#7753cb');
+    polygon(c,[[0,-10],[8,-2],[0,6],[-8,-2]],'#ffffff');
+  } else {
+    for (const dx of [-16,1]) {
+      c.save();
+      c.translate(dx,0);
+      polygon(c,[[-4,-15],[6,-15],[19,0],[6,15],[-4,15],[8,0]],color,'#ffe4a6',1.5);
+      c.restore();
+    }
+  }
+  c.restore();
+}
+
+function drawStageGate(c, arena, gate, active, round) {
+  const scale = arena.objectScale * (active ? 0.93 : 0.78);
+  const inside = orbitPoint(arena,gate.angle,INNER_ORBIT);
+  const outside = orbitPoint(arena,gate.angle,OUTER_ORBIT);
+  c.save();
+  c.globalAlpha = active ? 1 : 0.8;
+  glow(c,INK.gold,12);
+  line(c,...inside,...outside,'#633f68',15*scale);
+  line(c,...inside,...outside,'#fff0c0',4*scale);
+  c.shadowBlur = 0;
+  for (const [radius,ink] of [[arena.inner ?? INNER,INK.violet],[1,INK.rush]]) {
+    railArc(c,arena,radius,gate.angle-0.21,gate.angle+0.21,ink,14*scale);
+    railArc(c,arena,radius,gate.angle-0.2,gate.angle+0.2,'#fff1d7',4*scale);
+  }
+  drawRouteEmblem(c,...inside,'bank',scale,active && round.targetLane === INNER_ORBIT);
+  drawRouteEmblem(c,...outside,'rush',scale,active && round.targetLane === OUTER_ORBIT);
+  c.restore();
+}
+
+// The short white segment is where a swap off this spike earns the late bonus.
+function drawNearMissWindow(c, arena, gate, round, scale) {
+  const lane = 1 - gate.goldLane;
+  if (round.targetLane !== lane) return;
+  const step = STAGES[gate.stageIndex].speed / STEPS_PER_SECOND;
+  const start = gate.angle - SWITCH_TICKS * step;
+  const end = gate.angle - FIRST_SAFE_TICK * step;
+  const ticksLeft = gate.tick - round.ticks;
+  const lit = ticksLeft >= FIRST_SAFE_TICK && ticksLeft <= SWITCH_TICKS;
+  // Offset the cue for visibility beside the spike.
+  const radius = lane === OUTER_ORBIT ? 1.14 : (arena.inner ?? INNER)-0.14;
+  c.save();
+  c.lineCap = 'round';
+  railArc(c,arena,radius,start,end,INK.dark,23);
+  railArc(c,arena,radius,start,end,lit ? INK.mint : INK.red,17);
+  railArc(c,arena,radius,start,end,'#fff8df',8);
+  if (lit) {
+    const p = orbitPoint(arena,gate.angle,lane);
+    c.beginPath();
+    c.arc(...p,33*scale,0,TAU);
+    c.strokeStyle = INK.white;
+    c.lineWidth = 3;
+    c.stroke();
+  }
+  c.restore();
+}
+
+function drawGoldAndSpikes(c, arena, gate, active, round) {
+  const elapsed = round.elapsed;
   const angle = gate.angle;
   const gold = orbitPoint(arena, angle, gate.goldLane);
   const spikes = orbitPoint(arena, angle, 1-gate.goldLane);
   const [x1,y1] = orbitPoint(arena,angle,-0.30);
   const [x2,y2] = orbitPoint(arena,angle,1.27);
-  const scale = arena.finish && active ? 0.52 : arena.objectScale;
+  // Near the short axis, the two active silhouettes and their rims take about
+  // 62 units along the spoke. Reserve a gap without moving either target.
+  const gap = Math.hypot(gold[0]-spikes[0],gold[1]-spikes[1]);
+  const scale = Math.min(arena.targetScale ?? arena.objectScale,(gap-4)/62);
   c.save();
-  c.setLineDash(arena.capture ? [7,6] : [5,7]);
-  if (arena.capture) line(c,...gold,...spikes,active ? '#ffeda6' : '#c4b3e4bd',active ? 4.5 : 3);
-  else line(c,x1,y1,x2,y2,active ? '#ffe7aeb8' : '#aaa8dc72',active ? 2.4 : 1.6);
+  c.setLineDash([5,7]);
+  line(c,x1,y1,x2,y2,active ? '#ffe7aeb8' : '#aaa8dc72',active ? 2.4 : 1.6);
   c.setLineDash([]);
   if (active) {
     const rot = Math.atan2(y2-y1,x2-x1);
     c.translate(x2,y2); c.rotate(rot);
-    if (!arena.capture) polygon(c,[[0,0],[-13,-6],[-13,6]],INK.gold);
+    polygon(c,[[0,0],[-13,-6],[-13,6]],INK.gold);
     c.rotate(-rot); c.translate(-x2,-y2);
     c.globalAlpha = 0.63 + Math.sin(elapsed*9)*0.17;
     c.beginPath(); c.arc(gold[0],gold[1],30*scale,0,TAU);
-    c.strokeStyle=INK.gold; c.lineWidth=arena.capture ? 3.5 : 1.6; c.stroke();
+    c.strokeStyle=INK.gold; c.lineWidth=1.6; c.stroke();
   }
   c.restore();
-  if (arena.capture) {
-    // Preserve the shape of each symbol where it crosses a luminous rail.
-    const edge = (active ? 28 : 23)*scale;
-    c.save();c.translate(...gold);
-    polygon(c,[[0,-edge],[edge,0],[0,edge],[-edge,0]],'#130c22','#130c22',3);
-    c.restore();
-    c.save();c.translate(...spikes);c.rotate(-Math.sin(angle)*0.17);
-    const k = (active ? 26 : 23)*scale/24;
-    c.scale(k,k);
-    polygon(c,[[-30,16],[-30,1],[-20,-25],[-10,-6],[0,-30],[10,-6],[20,-25],[30,1],[30,16],[21,22],[-21,22]],'#100c22','#100c22',2);
-    c.restore();
+  drawSpikes(c, ...spikes, (active ? 26 : 24)*scale, -Math.sin(angle)*0.17, active ? 1 : 0.96);
+  drawGold(c, ...gold, (active ? 24 : 21)*scale, active ? 1 : 0.98);
+  // Keep the timing mark visible even where the rail curves behind the spike.
+  if (active && !arena.demo) drawNearMissWindow(c,arena,gate,round,scale);
+}
+
+// On the title, keep the last crossing visible after it leaves the short live
+// trail. A completed swap within this stage has a known angle and lane per tick.
+function drawDemoSwap(c, arena, round) {
+  const { swapStarted, ticks, stageIndex, targetLane, angle } = round;
+  if (swapStarted === null || swapStarted < stageIndex * STAGE_TICKS) return;
+  const age = ticks - swapStarted;
+  const step = STAGES[stageIndex].speed / STEPS_PER_SECOND;
+  // Fade before the tail can wrap around to the next group of targets.
+  const opacity = Math.min(1, (age - SWITCH_TICKS) / 12, (2.1 - age * step) / 0.35);
+  if (opacity <= 0) return;
+
+  const start = angle - age * step;
+  const from = 1 - targetLane;
+  const points = [];
+  for (let i = 0; i <= age; i++) {
+    const lane = from + (targetLane - from) * Math.min(1,i / SWITCH_TICKS);
+    points.push(orbitPoint(arena,start + step*i,lane));
   }
-  drawSpikes(c, ...spikes, (active ? 26 : 23)*scale, -(Math.sin(angle))*0.17, active ? 1 : 0.89);
-  drawGold(c, ...gold, (active ? 24 : 19)*scale, active ? 1 : 0.92);
+
+  // Taper the exhaust back to the departure rail, widening toward the engine.
+  const normals = points.map(([x,y],i) => {
+    const [x0,y0] = points[i-1] ?? [x,y];
+    const [x1,y1] = points[i+1] ?? [x,y];
+    const taper = Math.cbrt(i/age) / Math.hypot(x1-x0,y1-y0);
+    return [(y0-y1)*taper,(x1-x0)*taper];
+  });
+  const edge = w => points.map(([x,y],i) => [x+w*normals[i][0],y+w*normals[i][1]]);
+  c.save();
+  c.globalAlpha = opacity;
+  glow(c,INK.mint,24);
+  for (const [width,color] of [[19,'#0c565f'],[15,'#40ffdf'],[7,'#f5ffff']]) {
+    polygon(c,[...edge(width),...edge(-width).reverse()],color);
+    c.shadowBlur = 0;
+  }
+  c.restore();
 }
 
 function drawFlightTrail(c, arena, round) {
@@ -266,12 +388,13 @@ function drawFlightTrail(c, arena, round) {
     const after = orbitPoint(arena,trail[i].angle,trail[i].lane);
     const fade = i / trail.length;
     c.globalAlpha = fade*0.27;
-    line(c,...before,...after,'#47ffdf',23*arena.objectScale*fade);
+    line(c,...before,...after,'#13ffe1',29*arena.objectScale*fade);
     c.globalAlpha = fade*0.92;
-    line(c,...before,...after,'#81ffe8',7.4*arena.objectScale*fade);
-    line(c,...before,...after,'#e6fff9',2.4*arena.objectScale*fade);
+    line(c,...before,...after,'#41ffec',12*arena.objectScale*fade);
+    line(c,...before,...after,'#f3ffff',4.5*arena.objectScale*fade);
   }
   c.restore();
+  if (arena.demo) drawDemoSwap(c,arena,round);
 }
 
 export function drawCourier(c, x, y, angle, size, pulse = 0) {
@@ -284,49 +407,67 @@ export function drawCourier(c, x, y, angle, size, pulse = 0) {
     c.globalAlpha = opacity * pulse * 0.7; c.stroke(); c.globalAlpha = opacity;
   }
   c.rotate(angle); c.scale(size,size);
-  c.shadowColor='#3bffde'; c.shadowBlur=25;
-  polygon(c,[[33,0],[-14,20],[-25,18],[-16,0],[-25,-18],[-14,-20]],'#6affdf','#e7fffc',2.5);
+  const hull = [[33,0],[-14,20],[-25,18],[-16,0],[-25,-18],[-14,-20]];
+  c.lineJoin='round';
+  glow(c,'#3bffde',23);
+  polygon(c,hull,null,'#061b30',10);
   c.shadowBlur=0;
-  polygon(c,[[25,0],[-12,8],[-5,0],[-12,-8]],'#10454e');
+  polygon(c,hull,'#46ffd9','#f6fffd',3);
+  polygon(c,[[25,0],[-15,11],[-8,0],[-15,-11]],'#08344c');
   polygon(c,[[16,0],[-7,4],[-5,0],[-7,-4]],'#eefffc');
   polygon(c,[[-22,-5],[-13,-5],[-15,0],[-13,5],[-22,5],[-27,0]],'#f5fffe');
   c.restore();
 }
 
 function drawGateSparks(c, arena, round) {
+  const reward = round.reward;
+  if (!reward) return;
+  const age = round.elapsed - reward.born;
+  if (age > 0.7) return;
+  const { type, gate, lane } = reward;
+  const color = { hit: INK.red, gold: INK.gold, nearMiss: INK.gold, bank: INK.violet, rush: INK.rush }[type];
+  const random = seededRandom(round.seed ^ Math.imul(gate.number,229));
+  const [x,y] = orbitPoint(arena,gate.angle,lane);
+  const scale = arena.objectScale;
   c.save();
-  for (const m of round.motes) {
-    const age = round.elapsed - m.born;
-    const [x,y] = orbitPoint(arena,m.angle,m.lane);
-    const scale = arena.objectScale;
-    const px = x+m.vx*age*scale, py = y+(m.vy*age+44*age*age)*scale;
-    c.globalAlpha = Math.max(0,1-age/m.life)*0.91;
-    line(c,px-m.vx*0.065*scale,py-m.vy*0.065*scale,px,py,m.gold ? INK.gold : INK.red,m.size*scale);
-    c.fillStyle = m.gold ? '#fff5cb' : '#ffd5df';
-    c.fillRect(px,py,m.size*scale,m.size*scale);
+  if (type === 'nearMiss') {
+    drawSpikes(c,...orbitPoint(arena,gate.angle,1-gate.goldLane),23*(arena.targetScale ?? scale),0,Math.max(0,1-age*2));
+    c.globalAlpha = Math.max(0,1-age*2);
+    c.beginPath();
+    c.arc(x,y,(20+age*90)*scale,0,TAU);
+    c.strokeStyle = INK.gold; c.lineWidth = 2.5; c.stroke();
+  }
+  for (let i = 0; i < (type === 'gold' ? 26 : 42); i++) {
+    const angle = random()*TAU;
+    const speed = (40 + random()*164)*scale;
+    const vx = Math.cos(angle)*speed, vy = Math.sin(angle)*speed;
+    const life = 0.29 + random()*0.41;
+    const size = (1.3 + random()*4.7)*scale;
+    const px = x+vx*age, py = y+vy*age+44*age*age*scale;
+    c.globalAlpha = Math.max(0,1-age/life)*0.96;
+    line(c,px-vx*0.065,py-vy*0.065,px,py,color,size);
+    c.fillStyle = '#fff5d9';
+    c.fillRect(px,py,size,size);
   }
   c.restore();
 }
 
-export function drawOrbitArena(c, arena, round, riftAlpha = 1) {
+export function drawOrbitArena(c, arena, round) {
   c.save();
   const hit = round.impact;
   if (hit > 0) c.translate(Math.sin(round.ticks*2.7)*9*hit,Math.cos(round.ticks*2)*6*hit);
   drawRailDeck(c, arena, round.elapsed);
-  drawRift(c, arena, round.elapsed, riftAlpha);
-  const upcoming = round.gates.filter((gate) => !gate.passed);
-  for (let i = upcoming.length-1; i >= 0; i--) drawOneGate(c,arena,upcoming[i],i === 0,round.elapsed);
+  drawRift(c, arena, round.elapsed);
+  const upcoming = visibleGates(round);
+  for (let i = upcoming.length-1; i >= 0; i--) {
+    const gate = upcoming[i];
+    if (gate.kind === 'stageGate') drawStageGate(c,arena,gate,i === 0,round);
+    else drawGoldAndSpikes(c,arena,gate,i === 0,round);
+  }
   drawFlightTrail(c,arena,round);
   drawGateSparks(c,arena,round);
   const [x,y] = orbitPoint(arena,round.angle,round.lane);
   const [aheadX,aheadY] = orbitPoint(arena,round.angle+0.02,round.lane);
-  const size = arena.shipScale || arena.objectScale;
-  const heading = Math.atan2(aheadY-y,aheadX-x);
-  if (arena.capture) {
-    c.save(); c.translate(x,y); c.rotate(heading); c.scale(size,size);
-    polygon(c,[[37,0],[-14,24],[-31,22],[-20,0],[-31,-22],[-14,-24]],'#07132a','#07132a',2);
-    c.restore();
-  }
-  drawCourier(c,x,y,heading,size,round.swapPulse);
+  drawCourier(c,x,y,Math.atan2(aheadY-y,aheadX-x),arena.shipScale ?? arena.objectScale,round.swapPulse);
   c.restore();
 }

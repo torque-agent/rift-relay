@@ -1,27 +1,27 @@
 // The poster, live HUD and scorecard frame the same orbital arena.
 import {
-  WIDTH, HEIGHT, INK, cutPanel, drawCourier, drawGold, drawSpikes,
-  drawOrbitArena, drawSpaceBackdrop, line, orbitPoint,
+  WIDTH, HEIGHT, INK, cutPanel, drawRouteEmblem, drawCourier, drawGold, drawSpikes,
+  drawOrbitArena, drawSpaceBackdrop, glow, line, polygon,
 } from './orbit-art.js';
 
-const COVER = { x: 640, y: 445, rx: 417, ry: 168, objectScale: 1.10 };
-const LIVE = { x: 640, y: 425, rx: 416, ry: 208, objectScale: 1.10 };
-const RESULT = { x: 935, y: 433, rx: 244, ry: 140, objectScale: 0.77 };
+import { FINISH_GOLD, INNER_ORBIT, OUTER_ORBIT, ROUND_SECONDS, STAGES, STAGE_TICKS } from './stage-course.js';
+import { stageGateApproaching } from './orbit-physics.js';
+import { BANK_BONUS, CHARGE_PER_LEVEL, MAX_MULTIPLIER, RUSH_BONUS } from './relay-scoring.js';
+
+// Allow both tokens to clear each other even on the short axis of each ellipse.
+const COVER = { x: 640, y: 446, rx: 518, ry: 192, inner: 0.54, objectScale: 1.30, targetScale: 1.53, shipScale: 1.70, demo: true };
+const LIVE = { x: 640, y: 397, rx: 520, ry: 212, inner: 0.56, objectScale: 1.34, shipScale: 1.72, targetScale: 1.64 };
+const RESULT = { x: 939, y: 187, rx: 257, ry: 128, inner: 0.6, objectScale: 0.98 };
 const SANS = 'system-ui, "Arial", sans-serif';
-const MONO = '"DejaVu Sans Mono", "Courier New", monospace';
 const NUMBER = new Intl.NumberFormat('en-US');
 
-function text(c, value, x, y, size, color, { weight = 700, face = SANS, align = 'left', fit } = {}) {
+function text(c, value, x, y, size, color, { weight = 800, align = 'left', fit } = {}) {
   c.fillStyle = color;
-  c.font = weight + ' ' + size + 'px ' + face;
+  c.font = weight + ' ' + size + 'px ' + SANS;
   c.textAlign = align;
   c.textBaseline = 'alphabetic';
   if (fit) c.fillText(value,x,y,fit);
   else c.fillText(value,x,y);
-}
-
-function label(c, value, x, y, color = INK.muted, align = 'left', size = 17) {
-  text(c,value,x,y,size,color,{ face: MONO, align });
 }
 
 function wordmark(c, value, x, y, size, width, inkTop, inkBottom) {
@@ -32,7 +32,7 @@ function wordmark(c, value, x, y, size, width, inkTop, inkBottom) {
   c.font = 'italic 950 ' + size + 'px ' + SANS;
   c.scale(width / c.measureText(value).width,1);
   c.lineJoin='round';
-  c.shadowColor='#7351fc'; c.shadowBlur=32;
+  glow(c,'#7351fc',32);
   c.lineWidth = 8;
   c.strokeStyle='#3e297a'; c.strokeText(value,2,7);
   c.shadowBlur=0;
@@ -46,15 +46,15 @@ function wordmark(c, value, x, y, size, width, inkTop, inkBottom) {
   c.restore();
 }
 
-function drawAction(c, x, y, width, caption, height = 59) {
+function drawAction(c, x, y, width, caption, { split = 251, captionSize = 55 } = {}) {
   c.save();
-  c.shadowColor = '#43ebd5'; c.shadowBlur = 15;
-  cutPanel(c,x,y,width,height,12,'#142c36','#69ffe2',2.4);
+  glow(c,'#43ebd5',20);
+  cutPanel(c,x,y,width,80,16,'#0a2331',INK.mint,3);
   c.shadowBlur = 0;
-  const keyWidth = Math.floor(width*0.34);
-  cutPanel(c,x+8,y+7,keyWidth,height-14,7,'#78ffe2',null);
-  label(c,'SPACE',x+8+keyWidth/2,y+height*0.66,'#0a2b36','center',23);
-  text(c,caption,x+(width+keyWidth)/2+3,y+height*0.66,23,INK.white,{ align:'center', fit:width-keyWidth-23, weight:800 });
+  cutPanel(c,x+split,y+6,width-split-6,68,11,INK.mint);
+  text(c,'SPACE / TAP',x+split/2+2,y+55,43,INK.white,{ align:'center', fit:split-27 });
+  text(c,caption,x+(width+split)/2-3,y+40+Math.round(captionSize*0.35),captionSize,'#062534',
+    { align:'center', fit:width-split-38, weight:900 });
   c.restore();
 }
 
@@ -66,222 +66,200 @@ function drawBorder(c) {
   }
 }
 
-export function drawTitleScreen(c, round) {
-  label(c,'ORBITAL ARCADE',52,58,INK.mint,'left',18);
-  label(c,'60 SECOND SPRINT',1228,58,INK.mint,'right',18);
-  line(c,52,73,377,73,'#566182');
-  line(c,903,73,1228,73,'#566182');
-  cutPanel(c,555,35,170,34,8,'#1c1939','#9276cf',1.15);
-  label(c,'TWO ORBITS',640,58,'#dcc8ff','center',17);
-  drawOrbitArena(c,COVER,round);
-  wordmark(c,'RIFT',362,199,168,372,'#ffffff','#bba1ff');
-  wordmark(c,'RELAY',835,199,168,509,'#ffffff','#64e8dc');
-  line(c,208,222,1072,222,'#7474a680');
-  line(c,607,222,673,222,INK.violet,2);
-  text(c,'Swap orbits to grab gold and dodge spikes.',640,267,33,INK.white,{ align:'center', weight:700 });
-  drawAction(c,472,671,336,'START');
-  label(c,'OR TAP ANYWHERE',640,757,INK.muted,'center',16);
-  label(c,'01 / INNER RAIL',53,742,INK.violet,'left',16);
-  label(c,'02 / OUTER RAIL',1227,742,INK.mint,'right',16);
-  line(c,53,754,223,754,'#58477c',2);
-  line(c,1057,754,1227,754,'#355d70',2);
+function headline(c, value, x, y, size, color, fit, align = 'center') {
+  text(c,value,x,y,size,color,{ align, fit, weight:900 });
 }
 
-function drawScoreHud(c, round) {
-  cutPanel(c,37,31,305,102,14,'#101327','#53587f',1.65);
-  cutPanel(c,456,27,368,113,15,'#141329','#7880b6',1.65);
-  cutPanel(c,938,31,305,102,14,'#101327','#53587f',1.65);
-  label(c,'SCORE',61,61,INK.muted,'left',19);
-  text(c,NUMBER.format(round.score),60,113,54,INK.white,{ weight:900, face:MONO, fit:252 });
-  label(c,'TIME LEFT',640,56,INK.muted,'center',19);
-  const seconds = Math.ceil(round.remaining);
-  const clock = seconds === 60 ? '01:00' : '00:' + String(seconds).padStart(2,'0');
-  text(c,clock,640,115,61,round.remaining <= 10 ? INK.red : INK.white,{ align:'center', weight:900, face:MONO });
-  label(c,'PHASE  ' + String(round.phase).padStart(2,'0') + ' / 04',962,64,INK.muted,'left',19);
-  text(c,['WARMUP','ACCEL','OVERRIDE','REDLINE'][round.phase-1],962,111,39,round.phase === 4 ? INK.red : INK.violet,{ weight:900, fit:249 });
-  for(let i=0; i<4; i++) {
+function drawInstructions(c, y) {
+  drawGold(c,76,y,26);
+  headline(c,'GRAB GOLD',125,y+17,47,INK.gold,270,'left');
+  drawCourier(c,466,y,-0.32,1.09);
+  headline(c,'SWAP ORBITS',517,y+17,47,INK.mint,298,'left');
+  drawSpikes(c,891,y,26);
+  headline(c,'DODGE SPIKES',942,y+17,47,'#ff9caf',303,'left');
+}
+
+export function drawTitleScreen(c, round) {
+  drawOrbitArena(c,COVER,round);
+  for (const [x,n,unit] of [[94,STAGES.length,'GATES'],[1186,ROUND_SECONDS,'SEC']]) {
+    headline(c,String(n),x,84,69,INK.white,114);
+    headline(c,unit,x,128,43,INK.violet,124);
+  }
+  c.save();
+  c.translate(640,137);
+  c.scale(1,0.94);
+  wordmark(c,'RIFT',-282,0,168,378,'#ffffff','#bba1ff');
+  wordmark(c,'RELAY',195,0,168,516,'#ffffff','#64e8dc');
+  c.restore();
+  drawInstructions(c,181);
+
+  // Keep the gate rewards beside the lower arc, leaving Start a row of its own.
+  c.save();
+  c.globalAlpha = 0.84;
+  drawRouteEmblem(c,62,675,'bank',0.64);
+  text(c,'BANK +' + BANK_BONUS,95,687,32,INK.violet,{ fit:172 });
+  drawRouteEmblem(c,1218,675,'rush',0.64);
+  text(c,'RUSH +' + NUMBER.format(RUSH_BONUS),1185,687,32,INK.rush,{ align:'right', fit:193 });
+  c.restore();
+  drawAction(c,340,690,600,'START',{ split:266, captionSize:66 });
+}
+
+function drawStageProgress(c, round) {
+  STAGES.forEach((stage, i) => {
     const x = 39+i*303;
-    const part = Math.max(0,Math.min(1,round.elapsed / 15-i));
-    line(c,x,156,x+291,156,'#3d4168',5);
-    if(part>0) line(c,x,156,x+291*part,156,i===3 ? INK.red : '#b593ff',5);
+    const y = 126;
+    const progress = (round.ticks-i*STAGE_TICKS) / STAGE_TICKS;
+    const result = round.stageResults[i];
+    const ink = i === STAGES.length-1 ? INK.red : INK.violet;
+    line(c,x,y,x+291,y,'#3d4168',5);
+    if (progress > 0) line(c,x,y,x+291*Math.min(1,progress),y,ink,5);
+    const gateX = x+291*stage.gateTick/STAGE_TICKS;
+    const marker = result ? (result.route === 'bank' ? INK.violet : INK.rush) : '#23213c';
+    polygon(c,[[gateX,y-8],[gateX+8,y],[gateX,y+8],[gateX-8,y]],marker,
+      result && result.outcome !== 'active' && !result.bonus ? INK.red : '#e6deff',2);
+  });
+}
+
+function drawComboMultiplier(c, round) {
+  const max = round.multiplier === MAX_MULTIPLIER;
+  const ink = round.streak ? INK.gold : INK.white;
+  headline(c,'×' + round.multiplier,962,97,86,ink,123);
+  headline(c,round.streak + ' COMBO',1138,69,48,INK.white,210);
+  for (let i=0; i<CHARGE_PER_LEVEL; i++) {
+    const x = 1034 + i*72;
+    cutPanel(c,x,86,63,17,3,max || i < round.comboCharge ? INK.gold : '#504b70');
   }
 }
 
-function drawComboHud(c, round) {
-  const lit = round.streak > 0;
-  cutPanel(c,480,377,320,103,15,'#101227f5',lit ? '#8b6e49' : '#595d83',1.75);
-  const x = 640;
-  label(c,round.streak > 0 ? round.streak + ' IN A ROW' : 'COMBO',x,461,lit ? '#ffe7a5' : INK.muted,'center',23);
-  text(c,'×' + round.multiplier,x,434,61,lit ? INK.gold : INK.white,{ align:'center',weight:900,face:MONO });
+function drawScoreHud(c, round, choosing) {
+  for (const x of [341,560,887]) line(c,x,33,x,106,'#515476',2);
+  headline(c,NUMBER.format(round.score),183,107,66,INK.white,285);
+  headline(c,'TIME',451,53,42,INK.muted,193);
+  const seconds = Math.ceil(round.remaining);
+  const clock = seconds === 60 ? '01:00' : '00:' + String(seconds).padStart(2,'0');
+  headline(c,clock,451,107,66,round.remaining <= 10 ? INK.red : INK.white,192);
+
+  drawComboMultiplier(c,round);
+  const stage = (round.stageIndex+1) + '/' + STAGES.length;
+  headline(c,(choosing ? 'STAGE GATE ' : 'STAGE ') + stage,723,53,42,choosing ? INK.gold : INK.muted,299);
+  headline(c,STAGES[round.stageIndex].name,723,107,59,round.stageIndex === STAGES.length-1 ? INK.red : INK.violet,299);
+  drawScoreCaption(c,round);
+  drawStageProgress(c,round);
 }
 
-function drawCrossingReward(c, round) {
+// The most recent crossing labels the score, leaving both orbits unobstructed.
+function drawScoreCaption(c, round) {
   const reward = round.reward;
-  if (!reward) return;
-  const age = round.elapsed-reward.born;
-  if (age >= 0.61) return;
-  const [x,y] = orbitPoint(LIVE,reward.angle,reward.lane);
-  const tx = Math.max(161,Math.min(1119,x));
-  const markerY = y + (y < LIVE.y ? -50 : 62) + (y < LIVE.y ? -1 : 1) * age * 16;
-  const ty = Math.max(201, Math.min(680, markerY));
-  const caption = reward.gold ? '+' + reward.points : 'STREAK LOST';
-  c.save();
-  c.globalAlpha = Math.min(1,(0.62-age)/0.19);
-  const w = reward.gold ? 115 : 196;
-  cutPanel(c,tx-w/2,ty-32,w,44,8,'#141329f0',reward.gold ? '#ffd878ac' : '#ff5872bd',1.75);
-  text(c,caption,tx,ty,26,reward.gold ? INK.gold : INK.red,{ face:MONO,align:'center',weight:900 });
-  c.restore();
+  if (!reward || reward.gate.kind === 'stageGate' || round.elapsed-reward.born >= 0.59) {
+    headline(c,'SCORE',183,53,42,INK.muted,293);
+  } else {
+    const hit = reward.type === 'hit';
+    const near = reward.type === 'nearMiss';
+    const caption = hit ? 'COMBO LOST' : (near ? 'NEAR MISS  +' : '+') + reward.points;
+    headline(c,caption,183,53,43,hit ? INK.red : INK.gold,293);
+  }
 }
 
-function drawFlightLegend(c) {
-  line(c,40,698,1240,698,'#5e6589',1.25);
-  drawCourier(c,80,741,0,0.68);
-  label(c,'YOU',113,750,INK.mint,'left',23);
-  drawGold(c,260,741,17);
-  label(c,'GRAB GOLD',291,750,INK.gold,'left',23);
-  drawSpikes(c,502,741,16);
-  label(c,'DODGE SPIKES',538,750,'#ff8499','left',23);
-  drawAction(c,856,714,376,'SWAP  /  TAP',54);
+function drawGateOption(c, x, width, route, selected) {
+  const bank = route === 'bank';
+  const color = bank ? INK.violet : INK.rush;
+  const amount = bank ? BANK_BONUS : RUSH_BONUS;
+  const condition = bank ? 'INNER · GUARANTEED' : 'OUTER · ' + FINISH_GOLD + ' GOLD + 1 NEAR MISS';
+  const fill = bank ? (selected ? '#392466' : '#1b1532') : (selected ? '#542618' : '#291827');
+  cutPanel(c,x,663,width,111,17,fill,selected ? INK.white : color,selected ? 5 : 2);
+  drawRouteEmblem(c,x+59,719,route,1.09,selected);
+  headline(c,bank ? 'BANK' : 'RUSH',x+111,718,63,color,188,'left');
+  headline(c,'+' + NUMBER.format(amount),x+width-24,718,63,INK.white,width-330,'right');
+  text(c,condition,x+113,762,44,INK.white,{ fit:width-137 });
+}
+
+function drawFlightLegend(c, round, choosing) {
+  if (choosing) {
+    drawGateOption(c,36,545,'bank',round.targetLane === INNER_ORBIT);
+    drawGateOption(c,601,643,'rush',round.targetLane === OUTER_ORBIT);
+    return;
+  }
+  const result = round.stageResults[round.stageIndex];
+  if (!result) {
+    drawInstructions(c,722);
+    return;
+  }
+
+  const bank = result.route === 'bank';
+  const active = result.outcome === 'active';
+  const ink = bank ? INK.violet : active || result.bonus ? INK.rush : INK.red;
+  cutPanel(c,36,672,1208,94,18,bank ? '#201739' : '#26172b',ink,3);
+  if (active) {
+    drawRouteEmblem(c,109,719,'rush',1.12);
+    headline(c,'RUSH   ' + result.gold + ' / ' + FINISH_GOLD + ' GOLD',421,740,59,INK.rush,484);
+    line(c,694,689,694,749,'#806da4',3);
+    headline(c,(result.nearMiss ? '1/1' : '0/1') + ' NEAR MISS',967,740,59,result.nearMiss ? INK.mint : INK.white,479);
+  } else {
+    const message = bank ? 'BANKED  +' + NUMBER.format(result.bonus)
+      : result.bonus ? 'RUSH WON  +' + NUMBER.format(result.bonus)
+      : result.outcome === 'crashed' ? 'RUSH LOST  ·  SPIKE' : 'RUSH LOST  ·  NO NEAR MISS';
+    drawRouteEmblem(c,111,719,result.route,1.1);
+    headline(c,message,640,742,65,ink,942);
+    drawRouteEmblem(c,1169,719,result.route,1.1);
+  }
 }
 
 export function drawPlayScreen(c, round) {
-  drawScoreHud(c,round);
-  drawOrbitArena(c,LIVE,round,0.67);
-  drawComboHud(c,round);
-  drawCrossingReward(c,round);
-  drawFlightLegend(c);
+  const choosing = stageGateApproaching(round);
+  drawOrbitArena(c,LIVE,round);
+  drawScoreHud(c,round,choosing);
+  drawFlightLegend(c,round,choosing);
 }
 
-function drawResultStats(c, round, best) {
+function drawResultStats(c, round) {
   const items = [
-    ['BEST SCORE',NUMBER.format(best),INK.gold],
-    ['GOLD',String(round.clears),INK.white],
-    ['BEST STREAK',String(round.bestStreak),INK.white],
+    ['GOLD',round.clears + '/' + (round.hits + round.clears),INK.gold],
+    ['NEAR MISSES',round.nearMisses,INK.mint],
+    ['BEST COMBO',round.bestStreak,INK.white],
   ];
-  for (let i=0;i<items.length;i++) {
-    const [name,value,color] = items[i];
-    const x = 72+i*171;
-    cutPanel(c,x,492,154,89,9,'#19172e','#5f527d',1.35);
-    label(c,name,x+77,520,INK.muted,'center',18);
-    text(c,value,x+77,563,38,color,{ face:MONO, weight:900, align:'center', fit:141 });
+  for (const [i,[name,value,color]] of items.entries()) {
+    const y = 497+i*72;
+    line(c,61,y-52,595,y-52,'#65567a',2);
+    text(c,name,63,y,44,INK.muted,{ fit:327 });
+    headline(c,String(value),593,y,57,color,191,'right');
   }
+}
+
+function drawStageGateRecap(c, round) {
+  round.stageResults.forEach((result, i) => {
+    const y = 368 + i*103;
+    const color = result.route === 'bank' ? INK.violet : INK.rush;
+    const reason = result.outcome === 'crashed' ? 'SPIKE' : 'NO NEAR MISS';
+    const value = result.bonus ? '+' + NUMBER.format(result.bonus) : reason;
+    cutPanel(c,638,y,604,90,16,result.bonus ? '#15152e' : '#391529',result.bonus ? '#625786' : INK.red,2.5);
+    drawRouteEmblem(c,693,y+45,result.route,0.95);
+    headline(c,'0' + (i+1) + ' ' + result.route.toUpperCase(),749,y+62,48,color,196,'left');
+    headline(c,value,1218,y+(result.bonus ? 64 : 61),result.bonus ? 55 : 44,result.bonus ? INK.white : '#ffadc0',253,'right');
+  });
 }
 
 export function drawGameOver(c, round, best, record) {
-  drawOrbitArena(c,RESULT,round,1);
-  label(c,'RIFT RELAY  /  FLIGHT DEBRIEF',52,60,INK.mint,'left',19);
-  label(c,'00:00  /  TIME UP',1228,60,INK.violet,'right',19);
-  line(c,51,77,1229,77,'#58577f',1.25);
-  wordmark(c,'TIME UP',339,198,108,551,'#ffffff','#ac8cf3');
-  cutPanel(c,51,229,562,388,24,'#100f23f5','#806ab0',2);
-  label(c,'FINAL SCORE',74,280,INK.muted,'left',22);
+  drawOrbitArena(c,RESULT,round);
+  wordmark(c,'TIME UP',324,145,108,551,'#ffffff','#ac8cf3');
+  cutPanel(c,38,193,578,477,26,'#100f23f5','#806ab0',2.5);
+  headline(c,'FINAL SCORE',63,258,43,INK.white,272,'left');
   if (record) {
-    cutPanel(c,363,249,222,43,8,'#463521','#d9a954',1.3);
-    label(c,'NEW BEST',474,278,INK.gold,'center',19);
+    cutPanel(c,357,210,236,64,11,'#45321d',INK.gold,2);
+    headline(c,'NEW BEST',475,257,42,INK.gold,208);
+  } else {
+    headline(c,'BEST ' + NUMBER.format(best),593,258,43,INK.gold,240,'right');
   }
-  text(c,NUMBER.format(round.score),71,427,138,INK.gold,{ face:MONO, weight:900, fit:515 });
-  line(c,73,463,586,463,'#5f527d',1.4);
-  drawResultStats(c,round,best);
-  drawAction(c,51,661,361,'PLAY AGAIN');
-  label(c,'OR TAP',437,697,INK.muted,'left',19);
-  label(c,'FLIGHT LOG / 60 SEC',935,632,INK.violet,'center',19);
-  const seen = round.hits + round.clears;
-  const rate = seen ? Math.round(round.clears / seen * 100) : 0;
-  text(c,rate + '% GOLD CAPTURE',935,678,30,INK.white,{ weight:850, align:'center' });
-  line(c,663,712,1207,712,'#645789',4);
-  if(rate>0) line(c,663,712,663+544*rate/100,712,INK.mint,4);
+  headline(c,NUMBER.format(round.score),327,399,160,INK.gold,536);
+  drawResultStats(c,round);
+  drawAction(c,38,690,578,'PLAY AGAIN');
+  drawStageGateRecap(c,round);
 }
 
 function drawPauseOverlay(c) {
   c.fillStyle='#080a18ca'; c.fillRect(0,0,WIDTH,HEIGHT);
-  cutPanel(c,352,262,576,270,24,'#16142c','#ac8cf3',2);
-  text(c,'PAUSED',640,365,75,INK.white,{ align:'center',weight:900 });
-  drawAction(c,470,416,340,'RESUME  /  TAP');
-}
-
-// Screenshot composition only. The live HUD and playfield keep their original layout.
-function captureTitle(c,round) {
-  for (const [x,top,low] of [[96,'NEON','ARCADE'],[1184,'60 SEC','SPRINT']]) {
-    line(c,x-42,69,x+42,69,'#507490',2);
-    label(c,top,x,103,INK.mint,'center',24);
-    label(c,low,x,132,INK.mint,'center',24);
-    line(c,x-42,149,x+42,149,'#507490',2);
-  }
-  wordmark(c,'RIFT',360,159,155,383,'#ffffff','#bba1ff');
-  wordmark(c,'RELAY',838,159,155,512,'#ffffff','#64e8dc');
-  drawOrbitArena(c,{capture:true,x:640,y:454,rx:439,ry:177,objectScale:1.24,shipScale:1.68},round);
-  drawGold(c,167,222,21);
-  text(c,'GRAB GOLD',211,234,34,INK.gold,{weight:900});
-  text(c,'SWAP ORBITS',640,234,34,INK.mint,{weight:900,align:'center'});
-  drawSpikes(c,851,222,21);
-  text(c,'DODGE SPIKES',895,234,34,'#ff8499',{weight:900});
-  cutPanel(c,362,686,556,72,15,'#10303a',INK.mint,2.8);
-  cutPanel(c,371,695,244,54,10,INK.mint);
-  label(c,'SPACE / TAP',493,733,'#092239','center',30);
-  text(c,'TO START',766,734,34,INK.white,{align:'center',weight:900});
-}
-
-function capturePlay(c,round,view) {
-  const bold = view==='v2';
-  const arena = {capture:true,bold,x:640,y:bold?431:421,rx:bold?506:465,ry:bold?291:246,
-    rotation:view==='alt'?-0.24:-0.48,objectScale:bold?1.88:1.56,shipScale:bold?2.36:1.97};
-  drawOrbitArena(c,arena,round);
-  const time = '00:'+String(Math.ceil(round.remaining)).padStart(2,'0');
-  const number=(s,x,y,align,color=INK.white,size=56)=>text(c,s,x,y,size,color,{weight:900,face:MONO,align});
-  if(bold){
-    number(NUMBER.format(round.score),54,90,'left');
-    number(time,640,90,'center',INK.white,48);
-    number('×'+round.multiplier,1226,90,'right',INK.gold);
-    return;
-  }
-  label(c,'SCORE',56,54,INK.muted,'left',21);
-  number(NUMBER.format(round.score),53,109,'left');
-  label(c,'TIME LEFT',448,54,INK.muted,'center',21);
-  number(time,448,109,'center',round.remaining<=10?'#ff8499':INK.white);
-  label(c,'PHASE 0'+round.phase+' / 04',793,54,INK.muted,'center',21);
-  text(c,['WARMUP','ACCEL','OVERRIDE','REDLINE'][round.phase-1],793,107,47,round.phase===4?'#ff708f':INK.violet,{align:'center',weight:900});
-  label(c,round.streak+' IN A ROW',1226,54,INK.gold,'right',21);
-  number('×'+round.multiplier,1226,110,'right',INK.gold,61);
-  for(let i=0;i<4;i++) {
-    const x=54+i*296,part=Math.max(0,Math.min(1,round.elapsed/15-i));
-    line(c,x,130,x+284,130,'#414264',4);
-    if(part)line(c,x,130,x+284*part,130,i===3?'#ff708f':INK.violet,4);
-  }
-  line(c,54,717,1226,717,'#6a6688',1.5);
-  drawCourier(c,82,750,0,0.83);
-  label(c,'YOU',127,760,INK.mint,'left',27);
-  drawGold(c,254,750,21);
-  label(c,'GRAB GOLD',295,760,INK.gold,'left',27);
-  drawSpikes(c,524,750,20);
-  label(c,'DODGE SPIKES',568,760,'#ff8499','left',27);
-  label(c,'SPACE / TAP TO SWAP',1226,760,INK.white,'right',27);
-}
-
-function captureResult(c,round,record) {
-  const seen=round.hits+round.clears;
-  const rate=seen?Math.round(100*round.clears/seen):0;
-  drawOrbitArena(c,{capture:true,x:936,y:400,rx:261,ry:172,objectScale:0.84,shipScale:0.62,finish:true,rotation:-1.72},round);
-  label(c,'RIFT RELAY',55,67,INK.mint,'left',29);
-  label(c,'60 SEC  /  FLIGHT REPORT',1225,67,INK.violet,'right',24);
-  line(c,55,90,1225,90,'#58577f',2);
-  wordmark(c,'TIME UP',332,213,115,555,'#ffffff','#ac8cf3');
-  cutPanel(c,51,250,562,360,22,'#100f23f5','#806ab0',2);
-  label(c,'FINAL SCORE',80,306,INK.white,'left',28);
-  if(record){
-    cutPanel(c,384,270,204,51,10,INK.gold);
-    text(c,'NEW BEST',486,306,28,'#39200c',{align:'center',weight:900});
-  }
-  text(c,NUMBER.format(round.score),332,454,146,INK.gold,{align:'center',face:MONO,weight:900,fit:514});
-  line(c,80,483,584,483,'#63577f',2);
-  for(const [x,title,value,color] of [[154,'GOLD',round.clears,INK.gold],[324,'HITS',round.hits,'#ff8499'],[500,'BEST CHAIN',round.bestStreak,INK.mint]]){
-    label(c,title,x,525,INK.muted,'center',23);
-    text(c,String(value),x,582,53,color,{align:'center',face:MONO,weight:900});
-  }
-  text(c,rate+'% GOLD CAPTURE',936,675,43,INK.white,{align:'center',weight:900});
-  line(c,677,709,1195,709,'#645789',10);
-  line(c,677,709,677+518*rate/100,709,INK.mint,10);
-  drawAction(c,52,655,399,'PLAY AGAIN',72);
-  label(c,'OR TAP',483,700,INK.muted,'left',24);
+  cutPanel(c,305,245,670,310,24,'#16142c','#ac8cf3',3);
+  headline(c,'PAUSED',640,370,98,INK.white,560);
+  drawAction(c,366,420,548,'RESUME');
 }
 
 export function createArcadeRenderer(canvas) {
@@ -293,7 +271,7 @@ export function createArcadeRenderer(canvas) {
   drawSpaceBackdrop(backdrop.getContext('2d'));
 
   return {
-    draw({ screen, round, best, record, capture }) {
+    draw({ screen, round, best, record }) {
       const ratio = Math.min(2,window.devicePixelRatio || 1);
       const width = Math.max(1,Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1,Math.round(canvas.clientHeight * ratio));
@@ -305,11 +283,7 @@ export function createArcadeRenderer(canvas) {
       c.setTransform(scale,0,0,scale,(width-WIDTH*scale)/2,(height-HEIGHT*scale)/2);
       c.drawImage(backdrop,0,0);
       drawBorder(c);
-      if(capture) {
-        if(screen === 'title') captureTitle(c,round);
-        else if(screen === 'over') captureResult(c,round,record);
-        else capturePlay(c,round,capture);
-      } else if(screen === 'title') drawTitleScreen(c,round);
+      if(screen === 'title') drawTitleScreen(c,round);
       else if(screen === 'over') drawGameOver(c,round,best,record);
       else {
         drawPlayScreen(c,round);
